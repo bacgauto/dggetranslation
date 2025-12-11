@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Speech Translator (v5.5 Fixed)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #0f172a; color: #e2e8f0; }
+        .recording-pulse { animation: pulse-red 2s infinite; }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .translate-card { transition: all 0.3s ease; }
+        .translate-card:hover { transform: translateY(-2px); box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06); }
+        
+        .dot-flashing {
+            position: relative; width: 6px; height: 6px; border-radius: 5px; background-color: #94a3b8; color: #94a3b8;
+            animation: dot-flashing 1s infinite linear alternate; animation-delay: 0.5s;
+        }
+        .dot-flashing::before, .dot-flashing::after {
+            content: ""; display: inline-block; position: absolute; top: 0;
+            width: 6px; height: 6px; border-radius: 5px; background-color: #94a3b8; color: #94a3b8;
+            animation: dot-flashing 1s infinite alternate;
+        }
+        .dot-flashing::before { left: -10px; animation-delay: 0s; }
+        .dot-flashing::after { left: 10px; animation-delay: 1s; }
+        @keyframes dot-flashing { 0% { background-color: #94a3b8; } 50%, 100% { background-color: #cbd5e1; } }
+    </style>
+</head>
+<body class="h-screen flex flex-col p-4 overflow-hidden">
+
+    <div class="w-full max-w-6xl mx-auto bg-slate-800 rounded-xl shadow-2xl flex flex-col h-full border border-slate-700">
+        
+        <!-- Header -->
+        <div class="bg-slate-900 p-4 border-b border-slate-700 flex justify-between items-center shrink-0">
+            <div>
+                <h1 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-language text-cyan-400"></i>
+                    Live Speech Translator
+                    <span class="text-[10px] bg-cyan-900 text-cyan-200 px-2 py-0.5 rounded border border-cyan-700 font-normal">v5.5 Full Controls</span>
+                </h1>
+            </div>
+            <div class="flex items-center gap-3">
+                 <div id="costEstimate" class="hidden md:block bg-slate-800 px-3 py-1 rounded border border-slate-600 text-xs text-green-400 font-mono">
+                    AI Cost: $0.0000
+                </div>
+                <div id="status" class="px-3 py-1 rounded-full bg-slate-700 text-slate-400 font-bold text-xs uppercase tracking-wider">
+                    Sẵn sàng
+                </div>
+            </div>
+        </div>
+
+        <!-- Settings -->
+        <div class="p-4 bg-slate-800 border-b border-slate-700 shrink-0 grid grid-cols-1 md:grid-cols-12 gap-3">
+            
+            <!-- Keys Area -->
+            <div class="md:col-span-2">
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Deepgram Key</label>
+                <input type="password" id="dgKey" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" placeholder="DG Key...">
+            </div>
+            
+            <!-- Gemini Key + Test Button -->
+            <div class="md:col-span-2">
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Gemini Key</label>
+                <div class="flex gap-1">
+                    <input type="password" id="geminiKey" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" placeholder="AI Key...">
+                    <button onclick="testGeminiConnection()" class="bg-slate-700 hover:bg-slate-600 text-white px-2 rounded text-xs whitespace-nowrap" title="Kiểm tra">
+                        Test
+                    </button>
+                </div>
+            </div>
+
+            <!-- Model Selector -->
+            <div class="md:col-span-2">
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Model</label>
+                <select id="aiModel" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1.5 text-xs text-white focus:border-cyan-500">
+                    <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                    <option value="gemini-2.0-flash-exp">Gemini 2.0 Flash</option>
+                    <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+                    <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+                </select>
+            </div>
+
+            <!-- Source Language (Restored) -->
+            <div class="md:col-span-2">
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Nguồn (Nói)</label>
+                <select id="sourceLang" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1.5 text-xs text-white focus:border-cyan-500">
+                    <option value="vi">Tiếng Việt</option>
+                    <option value="en">Tiếng Anh</option>
+                    <option value="ja">Tiếng Nhật</option>
+                    <option value="zh">Tiếng Trung</option>
+                </select>
+            </div>
+
+            <!-- Target Language -->
+            <div class="md:col-span-2">
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Đích (Dịch)</label>
+                <select id="targetLang" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1.5 text-xs text-white">
+                    <option value="English">English</option>
+                    <option value="Vietnamese">Vietnamese</option>
+                    <option value="Japanese">Japanese</option>
+                    <option value="Korean">Korean</option>
+                </select>
+            </div>
+
+            <div class="md:col-span-2 flex items-end">
+                <button id="startBtn" onclick="toggleRecording()" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-1.5 px-3 rounded text-sm transition-all flex items-center justify-center gap-2 h-[30px]">
+                    <i class="fa-solid fa-microphone"></i> Bắt đầu
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="flex-grow flex flex-col overflow-hidden relative bg-slate-950">
+            <div class="grid grid-cols-2 text-center text-xs font-bold text-slate-500 uppercase border-b border-slate-800 bg-slate-900/50 py-2 shrink-0 z-10">
+                <div>Original Transcript</div>
+                <div class="border-l border-slate-800">AI Translation</div>
+            </div>
+
+            <div id="container" class="flex-grow overflow-y-auto p-4 space-y-4 scroll-smooth">
+                <div id="placeholder" class="text-center text-slate-600 italic mt-20">
+                    <p class="mb-4 text-4xl opacity-20"><i class="fa-solid fa-bolt"></i></p>
+                    <p>1. Nhập Key & Test AI.</p>
+                    <p>2. Chọn Ngôn Ngữ Nguồn/Đích.</p>
+                    <p>3. Nhấn "Bắt đầu".</p>
+                </div>
+            </div>
+
+            <div id="interimZone" class="hidden absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-900 to-transparent pointer-events-none">
+                <div class="text-center">
+                    <p id="interimText" class="inline-block text-cyan-300 text-lg font-medium bg-slate-900/80 px-4 py-2 rounded-full border border-cyan-500/30 animate-pulse shadow-lg backdrop-blur-sm">...</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-slate-900 h-6 shrink-0 border-t border-slate-700 flex items-center justify-center relative">
+            <div id="visualizer" class="h-full bg-green-500/20 w-0 transition-all duration-75 absolute left-0"></div>
+            <span class="z-10 text-[9px] text-slate-500 font-mono uppercase">Mic Input Level</span>
+        </div>
+    </div>
+
+    <script>
+        let mediaRecorder, socket, audioCtx, isRecording = false, keepAliveInterval, totalCost = 0;
+
+        const els = {
+            dgKey: document.getElementById('dgKey'),
+            geminiKey: document.getElementById('geminiKey'),
+            aiModel: document.getElementById('aiModel'),
+            startBtn: document.getElementById('startBtn'),
+            container: document.getElementById('container'),
+            placeholder: document.getElementById('placeholder'),
+            interimZone: document.getElementById('interimZone'),
+            interimText: document.getElementById('interimText'),
+            status: document.getElementById('status'),
+            visualizer: document.getElementById('visualizer'),
+            sourceLang: document.getElementById('sourceLang'),
+            targetLang: document.getElementById('targetLang'),
+            costDisplay: document.getElementById('costEstimate')
+        };
+
+        // --- NEW: Test Connection Function ---
+        async function testGeminiConnection() {
+            const apiKey = els.geminiKey.value.trim();
+            const model = els.aiModel.value;
+            
+            if (!apiKey) return alert("Vui lòng nhập Gemini Key trước!");
+
+            const btn = document.querySelector('button[onclick="testGeminiConnection()"]');
+            const originalText = btn.innerText;
+            btn.innerText = "...";
+            btn.disabled = true;
+
+            try {
+                // Testing with a simple prompt
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: "Hello, reply with OK" }] }] })
+                });
+
+                const data = await res.json();
+                
+                if (!res.ok) {
+                    throw new Error(data.error?.message || res.statusText);
+                }
+                
+                alert(`✅ KẾT NỐI THÀNH CÔNG!\nModel [${model}] hoạt động tốt.`);
+            } catch (e) {
+                alert(`❌ LỖI KẾT NỐI [${model}]:\n${e.message}\n\nHãy thử chọn model khác (ví dụ: Gemini 1.5 Flash) và Test lại.`);
+            } finally {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+
+        async function toggleRecording() {
+            if (isRecording) stopRecording();
+            else await startRecording();
+        }
+
+        async function startRecording() {
+            const dgKey = els.dgKey.value.trim();
+            const geminiKey = els.geminiKey.value.trim();
+
+            if (!dgKey || !geminiKey) return alert("Vui lòng nhập cả 2 API Key!");
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                startVisualizer(stream);
+
+                let mimeType = 'audio/webm'; 
+                if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mimeType = 'audio/webm;codecs=opus';
+                else if (MediaRecorder.isTypeSupported('audio/mp4')) mimeType = 'audio/mp4';
+
+                const lang = els.sourceLang.value;
+                const model = "nova-2";
+                const url = `wss://api.deepgram.com/v1/listen?model=${model}&language=${lang}&smart_format=true&interim_results=true`;
+
+                socket = new WebSocket(url, ['token', dgKey]);
+
+                socket.onopen = () => {
+                    isRecording = true;
+                    updateUIState(true);
+                    mediaRecorder = new MediaRecorder(stream, { mimeType });
+                    mediaRecorder.ondataavailable = (e) => {
+                        if (e.data.size > 0 && socket.readyState === 1) socket.send(e.data);
+                    };
+                    mediaRecorder.start(250);
+                    keepAliveInterval = setInterval(() => {
+                        if (socket.readyState === 1) socket.send(JSON.stringify({ type: 'KeepAlive' }));
+                    }, 3000);
+                };
+
+                socket.onmessage = (msg) => {
+                    const data = JSON.parse(msg.data);
+                    if (data.channel && data.channel.alternatives[0]) {
+                        const transcript = data.channel.alternatives[0].transcript;
+                        if (transcript.trim().length > 0) {
+                            if (data.is_final) {
+                                handleFinalTranscript(transcript);
+                                els.interimZone.classList.add('hidden');
+                            } else {
+                                els.interimZone.classList.remove('hidden');
+                                els.interimText.innerText = transcript;
+                            }
+                        }
+                    }
+                };
+
+                socket.onerror = (err) => {
+                    console.error("DG Error:", err);
+                    alert("Lỗi kết nối Deepgram. Kiểm tra Key Deepgram.");
+                    stopRecording();
+                };
+
+                socket.onclose = () => stopRecording();
+
+            } catch (e) {
+                console.error(e);
+                alert("Lỗi hệ thống: " + e.message);
+            }
+        }
+
+        function stopRecording() {
+            isRecording = false;
+            updateUIState(false);
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+            if (socket && socket.readyState === 1) socket.close();
+            if (keepAliveInterval) clearInterval(keepAliveInterval);
+            els.visualizer.style.width = '0%';
+        }
+
+        function handleFinalTranscript(originalText) {
+            els.placeholder.style.display = 'none';
+            const rowId = 'row-' + Date.now();
+            const row = document.createElement('div');
+            row.className = "grid grid-cols-2 gap-4 animate-fade-in translate-card bg-slate-900/50 p-3 rounded-lg border border-slate-800";
+            
+            const colOriginal = document.createElement('div');
+            colOriginal.className = "text-slate-300 font-medium leading-relaxed";
+            colOriginal.innerText = originalText;
+            
+            const colTranslate = document.createElement('div');
+            colTranslate.id = rowId;
+            colTranslate.className = "text-cyan-200 leading-relaxed border-l border-slate-700 pl-4 flex items-center";
+            colTranslate.innerHTML = '<div class="dot-flashing ml-4"></div>';
+
+            row.appendChild(colOriginal);
+            row.appendChild(colTranslate);
+            els.container.appendChild(row);
+            els.container.scrollTop = els.container.scrollHeight;
+
+            translateText(originalText, rowId);
+        }
+
+        async function translateText(text, elementId) {
+            const apiKey = els.geminiKey.value.trim();
+            const targetLang = els.targetLang.value;
+            const modelName = els.aiModel.value;
+            const element = document.getElementById(elementId);
+
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+            const prompt = `Translate to ${targetLang} (no quotes, just text): "${text}"`;
+            
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                
+                const data = await response.json();
+                
+                if (!response.ok) throw new Error(data.error?.message || response.statusText);
+                if (!data.candidates) throw new Error("No response content");
+
+                const translated = data.candidates[0].content.parts[0].text.trim();
+                element.innerHTML = translated;
+                element.classList.remove('flex', 'items-center');
+
+                const tokens = (text.length + translated.length) / 4;
+                totalCost += (tokens * 0.0000001);
+                els.costDisplay.innerText = `AI Cost: $${totalCost.toFixed(6)}`;
+
+            } catch (e) {
+                console.error("Translate Error", e);
+                // More friendly error display
+                if (e.message.includes('404')) {
+                    element.innerHTML = `<span class="text-red-400 text-xs font-mono"><i class="fa-solid fa-bug"></i> Model không tồn tại hoặc Key chưa có quyền.</span>`;
+                } else {
+                    element.innerHTML = `<span class="text-red-400 text-xs font-mono"><i class="fa-solid fa-bug"></i> ${e.message}</span>`;
+                }
+            }
+        }
+
+        function updateUIState(recording) {
+            const btn = els.startBtn;
+            if (recording) {
+                btn.innerHTML = '<i class="fa-solid fa-stop"></i> Dừng';
+                btn.className = "w-full bg-red-600 hover:bg-red-500 text-white font-bold py-1.5 px-3 rounded text-sm transition-all flex items-center justify-center gap-2 h-[30px]";
+                els.status.innerText = "LIVE";
+                els.status.className = "px-3 py-1 rounded-full bg-red-600 text-white font-bold text-xs recording-pulse";
+                els.dgKey.disabled = true; els.geminiKey.disabled = true; els.aiModel.disabled = true; els.sourceLang.disabled = true; els.targetLang.disabled = true;
+            } else {
+                btn.innerHTML = '<i class="fa-solid fa-microphone"></i> Bắt đầu';
+                btn.className = "w-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-1.5 px-3 rounded text-sm transition-all flex items-center justify-center gap-2 h-[30px]";
+                els.status.innerText = "Sẵn sàng";
+                els.status.className = "px-3 py-1 rounded-full bg-slate-700 text-slate-400 font-bold text-xs uppercase";
+                els.dgKey.disabled = false; els.geminiKey.disabled = false; els.aiModel.disabled = false; els.sourceLang.disabled = false; els.targetLang.disabled = false;
+            }
+        }
+
+        function startVisualizer(stream) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const src = audioCtx.createMediaStreamSource(stream);
+            const analyser = audioCtx.createAnalyser();
+            src.connect(analyser);
+            analyser.fftSize = 256;
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            function draw() {
+                if (!isRecording) return;
+                requestAnimationFrame(draw);
+                analyser.getByteFrequencyData(dataArray);
+                let sum = 0; for(let i=0; i<bufferLength; i++) sum += dataArray[i];
+                els.visualizer.style.width = ((sum / bufferLength) * 2.5) + '%';
+            }
+            draw();
+        }
+    </script>
+</body>
+</html>
